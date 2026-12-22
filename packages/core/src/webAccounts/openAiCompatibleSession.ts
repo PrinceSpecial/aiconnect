@@ -203,6 +203,7 @@ async function streamedAnswer({ config, request, silence }: ChatCall, response: 
     if (!started) {
       started = true;
       request.onStart?.({ providerName: config.providerName, model: answer.model });
+      request.signal?.throwIfAborted();
     }
   };
   const events = serverSentEvents(response.body && silence.watch(response.body));
@@ -214,6 +215,9 @@ async function streamedAnswer({ config, request, silence }: ChatCall, response: 
       if (text) {
         start();
         request.onText?.(text);
+        // A stop from onStart or onText leaves the events of the same chunk unread: the body's abort only
+        // fails the next read from the network.
+        request.signal?.throwIfAborted();
       }
     }
     if (!next.value && !answer.hasFinishReason()) {

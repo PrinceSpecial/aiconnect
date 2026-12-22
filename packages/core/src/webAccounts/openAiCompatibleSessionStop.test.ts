@@ -144,3 +144,29 @@ test('a call that ended, answered or refused, leaves no limit running after it',
   t.mock.timers.tick(PROVIDER_SILENCE_MS * 2);
   assert.deepEqual(signals.map((signal) => signal?.aborted), [false, false]);
 });
+
+// A provider's chunk often carries several events, and the page reads them all before it waits for the network
+// again. A stop from onStart or onText, a site's own or the answer guard's, must end the answer at that event.
+test('a stop from onStart or onText ends the answer, though the rest of it came in the same chunk', async () => {
+  for (const stopAt of ['onStart', 'onText'] as const) {
+    const visitor = new AbortController();
+    const streamed: string[] = [];
+    const answer = webSession(config(async () => stream(TEXT_ANSWER))).chat({
+      messages: [],
+      signal: visitor.signal,
+      onStart: () => {
+        if (stopAt === 'onStart') {
+          visitor.abort(STOP);
+        }
+      },
+      onText: (delta) => {
+        streamed.push(delta);
+        if (stopAt === 'onText') {
+          visitor.abort(STOP);
+        }
+      },
+    });
+    await assert.rejects(answer, (failure) => failure === STOP, stopAt);
+    assert.deepEqual(streamed, stopAt === 'onText' ? ['Read '] : [], stopAt);
+  }
+});
